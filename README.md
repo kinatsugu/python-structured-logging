@@ -10,6 +10,8 @@ Python で構造化ログを出す3つの方法を、同じテストと同じベ
 
 それぞれのライブラリの書き方だけをすぐ見たいときは、[書き方早見表](docs/cheatsheet.md) を見てください。
 
+出力したログを Fluent Bit や Vector で受け取り、出し先を振り分ける検証は [routing/](routing/README.md) にあります。
+
 ## 構造化ログとは
 
 ふつうのログは人が読む1行の文章です。
@@ -227,6 +229,7 @@ examples/compare.py       出力を並べて見るスクリプト
 examples/minimal/         ライブラリごとの最小コード（早見表と同じもの）
 docs/cheatsheet.md        書き方早見表
 bench/bench.py            ベンチマーク
+routing/                  Fluent Bit と Vector によるログのルーティング
 ```
 
 ## 出力をそろえるために決めたこと
