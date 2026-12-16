@@ -227,7 +227,7 @@ Vector は初期設定でも再送を続けます。このリポジトリでは 
 
 ## AWS で動かす場合
 
-この検証は手元の Docker で行いましたが、AWS では同じことを2つのやり方で組めます。この節は AWS のドキュメントと公開されている検証記事をもとにまとめたもので、AWS 上では動かしていません（2026 年 12 月時点の情報）。
+この検証は手元の Docker で行いましたが、AWS では同じことを2つのやり方で組めます。この節は AWS のドキュメントと公開されている検証記事をもとにまとめたもので、AWS 上では動かしていません（2026 年 12 月時点の情報）。そのかわり、AWS が 2026 年 11 月に公開した AWS Emulator を手元で動かして、CloudWatch Logs でのログの取り出しと伏せ字を確かめました（[AWS Emulator で確かめたこと](#aws-emulator-で確かめたこと)）。
 
 | やり方 | 振り分け | 伏せ字 | 向いている場合 |
 |---|---|---|---|
@@ -296,6 +296,30 @@ aws logs put-data-protection-policy \
 - 1つ目の `Audit` で、見つかった件数を `LogEventsWithFindings` というメトリクスで確かめられます。アラームを付けると「個人情報がログに出始めた」ことに気づけます。
 - ロググループごとにもアカウント全体にも設定できます。
 
+### AWS Emulator で確かめたこと
+
+[AWS Emulator](https://github.com/aws/aws-emulator) は、AWS の API をまねして手元で動くプログラムです。AWS のアカウントがなくても、SDK の呼び出しを受け付けます。この検証と同じ6行のログ（`generate.py` が書いたもの）を CloudWatch Logs に入れて、次のことを確かめました（[tests/test_cloudwatch.py](../tests/test_cloudwatch.py)、5本すべて通過）。
+
+| 確かめたこと | 結果 |
+|---|---|
+| `{ $.level = "error" }` の条件で、errors.jsonl と同じログを取り出す | `payment_failed` の1行だけが取れた |
+| Logs Insights で `level` ごとに数える | debug 1、info 3、warning 1、error 1 |
+| error のログを数えるメトリクスフィルター | 6行のうち6行目だけに合った |
+| データ保護ポリシーでメールアドレスを伏せる | 読み出すとメールアドレス全体が `*` になった。Logs Insights の結果も伏せられた |
+| `unmask` を付けて読む | 元のメールアドレスが返った。伏せるのは読み出すときだけで、元の値は保存されている |
+| ポリシーを付ける前に入れたログ | 伏せられなかった |
+| CloudWatch pipelines の `substitute_string` で伏せる | `***@example.com` になり、`mask.lua` と同じ結果になった |
+
+データ保護ポリシーの伏せ方は、この検証の `mask.lua` と違いました。`mask.lua` は `***@example.com` のようにドメインを残しますが、データ保護ポリシーは値全体を伏せます。どのドメインの利用者か分かればよいときは、CloudWatch pipelines の `substitute_string` か、送る前に Fluent Bit で伏せる方が向いています。
+
+一方で、CloudWatch pipelines はエミュレーターではまだ一部しか試せませんでした。
+
+- サンプルのログを処理させる `TestTelemetryPipeline` は動きます。上の伏せ字はこれで確かめました。
+- パイプラインを作ると状態は `ACTIVE` になりますが、ロググループに入ったログが実際にパイプラインを流れることはありません。
+- 設定を調べる `ValidateTelemetryPipelineConfiguration` は、出し先を2つ以上書くと「1つまで」と断り、`substitute_string` を知らないプロセッサとして扱いました。本物の AWS は出し先を 10 個まで置けるので、ここはエミュレーターが AWS と違うところです。
+
+そのため、error のログを別のロググループへ送る「振り分け」そのものは、エミュレーターでは確かめられませんでした。
+
 ### 参考にした資料
 
 - [CloudWatch pipelines（AWS ドキュメント）](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/cloudwatch-pipelines.html)
@@ -305,6 +329,7 @@ aws logs put-data-protection-policy \
 - [データ保護ポリシーで機密データを伏せる](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/mask-sensitive-log-data.html)
 - [データ保護ポリシーの作り方](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/mask-sensitive-log-data-start.html)
 - [データ保護で使える識別子の一覧](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CWL-managed-data-identifiers.html)
+- [AWS Emulator のドキュメント](https://docs.aws.amazon.com/emulator/latest/userguide/what-is-service.html)
 
 ## 試し方
 
@@ -332,6 +357,15 @@ ROUTING_E2E=1 uv run pytest tests/test_routing.py -v   # 2つのツールに同�
 uv run python routing/bench.py                         # 速さを測る
 ```
 
+CloudWatch Logs のテストは、[AWS Emulator](https://docs.aws.amazon.com/emulator/latest/userguide/getting-started.html) を起動してから動かします。Linux はパッケージ、Mac と Windows は Docker で動かせます。
+
+```bash
+aws-emulator   # 別のターミナルで起動する（https://127.0.0.1:9297）
+
+# 接続先をエミュレーターに切り替えてから、テストを流す
+. routing/aws-emulator-env.sh && CLOUDWATCH_E2E=1 uv run pytest tests/test_cloudwatch.py -v
+```
+
 ## ファイル構成
 
 ```text
@@ -339,6 +373,7 @@ routing/
   compose.yaml              Loki、Fluent Bit、Vector を起動する
   generate.py               検証用のログを書き出す
   bench.py                  速さを測る
+  aws-emulator-env.sh       AWS SDK の接続先を AWS Emulator に切り替える環境変数
   fluent-bit/
     fluent-bit.yaml         pipeline.yaml と output-loki.yaml を読み込む入口
     pipeline.yaml           入力、フィルター、ファイルへの出力

@@ -43,3 +43,31 @@ jobs:
           ROUTING_E2E: "1"
       - name: Routing benchmark
         run: uv run python routing/bench.py >> "$GITHUB_STEP_SUMMARY"
+
+  cloudwatch:
+    # AWS Emulator を立てて、CloudWatch Logs での取り出しと伏せ字を確かめる
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.13"
+      - run: uv sync --locked
+      - name: Install and start AWS Emulator
+        run: |
+          curl -fsSLo aws-emulator.deb https://downloads.aws.com/aws-emulator/packages/aws-emulator/LTS/latest/aws-emulator_amd64.deb
+          sudo apt-get install -y ./aws-emulator.deb
+          aws-emulator -v
+          aws-emulator --telemetry off > aws-emulator.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -fs --cacert "$HOME/.aws/emulator/9297/ca.pem" https://127.0.0.1:9297/__admin/health && break
+            sleep 1
+          done
+      - name: CloudWatch Logs tests (AWS Emulator)
+        run: |
+          . routing/aws-emulator-env.sh
+          uv run pytest tests/test_cloudwatch.py -v
+        env:
+          CLOUDWATCH_E2E: "1"
+      - if: failure()
+        run: tail -n 100 aws-emulator.log || true

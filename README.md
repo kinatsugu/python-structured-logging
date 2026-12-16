@@ -225,11 +225,13 @@ tests/
   test_native_helpers.py  ライブラリごとのテスト用の道具
   test_app.py             FastAPI に組み込んだときのテスト
   test_minimal_examples.py 早見表のコードが動くことのテスト
+  test_routing.py         Fluent Bit と Vector の振り分けのテスト（ROUTING_E2E=1）
+  test_cloudwatch.py      CloudWatch Logs での取り出しと伏せ字のテスト（CLOUDWATCH_E2E=1、AWS Emulator を使う）
 examples/compare.py       出力を並べて見るスクリプト
 examples/minimal/         ライブラリごとの最小コード（早見表と同じもの）
 docs/cheatsheet.md        書き方早見表
 bench/bench.py            ベンチマーク
-routing/                  Fluent Bit と Vector によるログのルーティング
+routing/                  Fluent Bit と Vector によるログのルーティング（CloudWatch Logs との比較も）
 ```
 
 ## 出力をそろえるために決めたこと
