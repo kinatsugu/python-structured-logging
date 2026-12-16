@@ -1,0 +1,7 @@
+sinks:
+  archive:
+    type: file
+    inputs: [masked]
+    path: /out/archive.jsonl
+    encoding:
+      codec: json
