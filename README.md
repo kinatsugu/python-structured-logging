@@ -8,6 +8,8 @@ Python で構造化ログを出す3つの方法を、同じテストと同じベ
 | [structlog](https://www.structlog.org/) | 構造化ログのために作られたライブラリ。ログを辞書として組み立ててから出力する | 26.1.0 |
 | [loguru](https://github.com/Delgan/loguru) | 設定を少なくして書きやすさを重視したライブラリ | 0.8.0 |
 
+それぞれのライブラリの書き方だけをすぐ見たいときは、[書き方早見表](docs/cheatsheet.md) を見てください。
+
 ## 構造化ログとは
 
 ふつうのログは人が読む1行の文章です。
@@ -220,7 +222,10 @@ tests/
   test_backends.py        3つに同じテストを流す
   test_native_helpers.py  ライブラリごとのテスト用の道具
   test_app.py             FastAPI に組み込んだときのテスト
+  test_minimal_examples.py 早見表のコードが動くことのテスト
 examples/compare.py       出力を並べて見るスクリプト
+examples/minimal/         ライブラリごとの最小コード（早見表と同じもの）
+docs/cheatsheet.md        書き方早見表
 bench/bench.py            ベンチマーク
 ```
 
