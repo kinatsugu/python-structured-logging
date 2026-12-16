@@ -1,0 +1,7 @@
+pipeline:
+  outputs:
+    - name: file
+      match: app
+      path: /out
+      file: archive.jsonl
+      format: plain

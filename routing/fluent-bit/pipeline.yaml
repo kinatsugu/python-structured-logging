@@ -1,0 +1,48 @@
+service:
+  flush: 1
+  log_level: info
+  parsers_file: /fluent-bit/etc/parsers.yaml
+  storage.path: /var/lib/fluent-bit/storage
+  storage.sync: normal
+
+pipeline:
+  inputs:
+    - name: tail
+      tag: app
+      path: /var/log/app/*.log
+      parser: json
+      read_from_head: true
+      refresh_interval: 1
+      db: /var/lib/fluent-bit/tail.db
+      storage.type: filesystem
+
+  filters:
+    - name: grep
+      match: app
+      exclude: level ^debug$
+
+    - name: lua
+      match: app
+      script: /fluent-bit/etc/mask.lua
+      call: mask_email
+
+    - name: rewrite_tag
+      match: app
+      rule: $level ^error$ errors true
+
+    - name: rewrite_tag
+      match: app
+      rule: $event ^request_finished$ access true
+
+  outputs:
+    - name: file
+      match: errors
+      path: /out
+      file: errors.jsonl
+      format: plain
+
+    - name: file
+      match: access
+      path: /out
+      file: access.jsonl
+      format: plain

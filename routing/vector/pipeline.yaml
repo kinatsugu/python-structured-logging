@@ -1,0 +1,35 @@
+data_dir: /var/lib/vector
+
+sources:
+  app:
+    type: file
+    include: ["/var/log/app/*.log"]
+    read_from: beginning
+
+transforms:
+  parsed:
+    type: remap
+    inputs: [app]
+    source: |
+      . = parse_json!(string!(.message))
+
+  without_debug:
+    type: filter
+    inputs: [parsed]
+    condition: .level != "debug"
+
+  masked:
+    type: remap
+    inputs: [without_debug]
+    source: |
+      if is_string(.email) {
+        .email = replace(string!(.email), r'^[^@]+', "***")
+      }
+
+  routed:
+    type: route
+    inputs: [masked]
+    reroute_unmatched: false
+    route:
+      errors: .level == "error"
+      access: .event == "request_finished"

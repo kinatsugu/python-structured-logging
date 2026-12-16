@@ -1,0 +1,14 @@
+sinks:
+  errors_file:
+    type: file
+    inputs: [routed.errors]
+    path: /out/errors.jsonl
+    encoding:
+      codec: json
+
+  access_file:
+    type: file
+    inputs: [routed.access]
+    path: /out/access.jsonl
+    encoding:
+      codec: json

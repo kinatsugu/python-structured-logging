@@ -1,0 +1,33 @@
+services:
+  loki:
+    image: grafana/loki:3.7.11
+    command: -config.file=/etc/loki/local-config.yaml
+    ports:
+      - "3100:3100"
+
+  fluent-bit:
+    image: fluent/fluent-bit:5.2.2
+    command: -c /fluent-bit/etc/fluent-bit.yaml
+    volumes:
+      - ./fluent-bit:/fluent-bit/etc:ro
+      - ./var/log:/var/log/app:ro
+      - ./out/fluent-bit:/out
+      - fluent-bit-data:/var/lib/fluent-bit
+    depends_on: [loki]
+
+  vector:
+    image: timberio/vector:0.64.0-debian
+    command:
+      - --config=/etc/vector/pipeline.yaml
+      - --config=/etc/vector/sinks-files.yaml
+      - --config=/etc/vector/sinks-loki.yaml
+    volumes:
+      - ./vector:/etc/vector:ro
+      - ./var/log:/var/log/app:ro
+      - ./out/vector:/out
+      - vector-data:/var/lib/vector
+    depends_on: [loki]
+
+volumes:
+  fluent-bit-data:
+  vector-data:

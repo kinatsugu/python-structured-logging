@@ -1,0 +1,9 @@
+pipeline:
+  outputs:
+    - name: loki
+      match: app
+      host: loki
+      port: 3100
+      labels: tool=fluent-bit, service=$service, level=$level
+      line_format: json
+      retry_limit: no_limits
