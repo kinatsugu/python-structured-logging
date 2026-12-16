@@ -96,7 +96,7 @@ Web アプリでは、1つのリクエストの間に出たログをあとでま
 ```python
 # structlog
 with structlog.contextvars.bound_contextvars(request_id="req-123"):
-    log.info("order_created")   # request_id が自動で付く
+    log.info("order_created")  # request_id が自動で付く
 
 # loguru
 with logger.contextualize(request_id="req-123"):
