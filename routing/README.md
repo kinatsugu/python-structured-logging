@@ -225,6 +225,87 @@ Vector は初期設定でも再送を続けます。このリポジトリでは 
 - Fluent Bit の Loki 出力はラベルに使った項目（`service` と `level`）をログの本文から取り除きます。Vector は本文にも残します。
 - どちらのツールも、`level` が `warning` のログを Loki が `warn` と解釈し、`detected_level` という項目を自動で付けました。
 
+## AWS で動かす場合
+
+この検証は手元の Docker で行いましたが、AWS では同じことを2つのやり方で組めます。この節は AWS のドキュメントと公開されている検証記事をもとにまとめたもので、AWS 上では動かしていません（2026 年 12 月時点の情報）。
+
+| やり方 | 振り分け | 伏せ字 | 向いている場合 |
+|---|---|---|---|
+| Fluent Bit を自分で動かす（ECS の FireLens、EKS） | この検証の Fluent Bit の設定をほぼそのまま使える | この検証の Lua をそのまま使える | ログが多い、送る前に捨てて料金を抑えたい |
+| CloudWatch Logs に入れてから処理する | CloudWatch pipelines | CloudWatch Logs のデータ保護ポリシー | ログが少なく、収集ツールの運用をしたくない |
+
+### Fluent Bit を自分で動かす
+
+ECS では FireLens という仕組みで、AWS が用意している Fluent Bit のイメージ（aws-for-fluent-bit）をアプリのコンテナの隣で動かします。EKS では Fluent Bit を各ノードで動かします。この検証の `pipeline.yaml` と `mask.lua` を使い、出力だけを Loki から CloudWatch Logs、Amazon Data Firehose、S3 などに替えます。
+
+この形では debug ログのように要らないログを AWS に送る前に捨てられます。CloudWatch Logs はログを取り込んだ量に料金がかかるので、ログが多いほど料金の差が大きくなります。
+
+### CloudWatch pipelines で振り分ける
+
+CloudWatch pipelines は CloudWatch Logs に入ったログを変換し、条件ごとに別のロググループへ送る機能です。この検証の振り分けに当てはめると次のようになります。
+
+| この検証で行ったこと | CloudWatch pipelines での対応 |
+|---|---|
+| JSON として読む | `parse_json` プロセッサ |
+| `level` が error のログを errors へ | 出し先（sink）に `when` で条件を書く。例: `level == "error"` |
+| 条件に合わないログを保管用へ | `is_default: true` を付けた出し先 |
+| 文字列を正規表現で置き換える | `substitute_string` プロセッサ |
+| debug ログを捨てる | Drop Events プロセッサ。ただし外部サービスからログを集めるときだけ使える |
+
+この検証との違いが3つあります。
+
+1. 出し先は上から順に条件を調べ、最初に合った1か所だけに送られます。この検証のように error のログを errors.jsonl と保管用の両方に送るコピーはできず、振り分けたログは元のロググループには残りません。
+2. 1つのパイプラインに置ける出し先は 10 個までで、出し先は CloudWatch Logs のロググループです。
+3. CloudWatch Logs に入ったログを処理するので、取り込みの料金はすでにかかっています。パイプライン自体に追加の料金はありませんが、debug ログを捨てても取り込みの料金は減りません。
+
+公開されている検証記事では、振り分け先に届いたログの時刻が、元のログの時刻ではなくパイプラインが処理した時刻になったと報告されています。ログの本文に `time` を入れておくと、元の時刻で検索できます。この検証のログは structlog で `time` を入れているので、その形のまま使えます。
+
+### データ保護ポリシーで伏せ字にする
+
+CloudWatch Logs には取り込んだログからメールアドレスやクレジットカード番号などを見つけて自動で伏せる「データ保護ポリシー」があります。この検証の `mask.lua` や Vector の `replace()` のように自分で正規表現を書く必要はなく、AWS が用意した識別子（メールアドレスなら `EmailAddress`）を指定します。
+
+```json
+{
+  "Name": "mask-email",
+  "Version": "2021-06-01",
+  "Statement": [
+    {
+      "Sid": "audit",
+      "DataIdentifier": ["arn:aws:dataprotection::aws:data-identifier/EmailAddress"],
+      "Operation": { "Audit": { "FindingsDestination": {} } }
+    },
+    {
+      "Sid": "redact",
+      "DataIdentifier": ["arn:aws:dataprotection::aws:data-identifier/EmailAddress"],
+      "Operation": { "Deidentify": { "MaskConfig": {} } }
+    }
+  ]
+}
+```
+
+```bash
+aws logs put-data-protection-policy \
+  --log-group-identifier "/app/orders" \
+  --policy-document file://data-protection-policy.json
+```
+
+この検証の伏せ字との違いは次のとおりです。
+
+- ログ自体は伏せずに保存し、画面や Logs Insights、サブスクリプションフィルターで読み出すときに伏せて表示します。`logs:Unmask` の権限を持つ人だけが元の値を見られます。この検証の伏せ字は送る前に値を書き換えるので、元の値はどこにも残りません。
+- ポリシーを設定する前に取り込んだログは伏せられません。
+- 1つ目の `Audit` で、見つかった件数を `LogEventsWithFindings` というメトリクスで確かめられます。アラームを付けると「個人情報がログに出始めた」ことに気づけます。
+- ロググループごとにもアカウント全体にも設定できます。
+
+### 参考にした資料
+
+- [CloudWatch pipelines（AWS ドキュメント）](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/cloudwatch-pipelines.html)
+- [CloudWatch pipelines の文字列プロセッサ](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/string-processors.html)
+- [CloudWatch pipelines の drop と条件付き処理の追加（2026 年 4 月）](https://aws.amazon.com/about-aws/whats-new/2026/04/amazon-cloudwatch-pipelines-conditional/)
+- [CloudWatch pipelines の条件付きルーティングを試した記事（クラスメソッド）](https://dev.classmethod.jp/en/articles/cloudwatch-pipelines-conditional-log-routing/)
+- [データ保護ポリシーで機密データを伏せる](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/mask-sensitive-log-data.html)
+- [データ保護ポリシーの作り方](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/mask-sensitive-log-data-start.html)
+- [データ保護で使える識別子の一覧](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CWL-managed-data-identifiers.html)
+
 ## 試し方
 
 Docker と [uv](https://docs.astral.sh/uv/) を使います。
