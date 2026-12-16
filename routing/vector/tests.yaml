@@ -1,0 +1,54 @@
+tests:
+  - name: debug ログは捨てる
+    inputs:
+      - insert_at: without_debug
+        type: log
+        log_fields:
+          level: debug
+          event: cache_miss
+    no_outputs_from:
+      - without_debug
+
+  - name: メールアドレスの @ より前を伏せる
+    inputs:
+      - insert_at: masked
+        type: log
+        log_fields:
+          level: info
+          event: user_registered
+          email: taro.yamada@example.com
+    outputs:
+      - extract_from: masked
+        conditions:
+          - type: vrl
+            source: assert_eq!(.email, "***@example.com")
+
+  - name: error は errors に流れる
+    inputs:
+      - insert_at: routed
+        type: log
+        log_fields:
+          level: error
+          event: payment_failed
+    outputs:
+      - extract_from: routed.errors
+        conditions:
+          - type: vrl
+            source: assert_eq!(.event, "payment_failed")
+    no_outputs_from:
+      - routed.access
+
+  - name: アクセスログは access に流れる
+    inputs:
+      - insert_at: routed
+        type: log
+        log_fields:
+          level: info
+          event: request_finished
+    outputs:
+      - extract_from: routed.access
+        conditions:
+          - type: vrl
+            source: assert_eq!(.event, "request_finished")
+    no_outputs_from:
+      - routed.errors
